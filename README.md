@@ -9,7 +9,7 @@ AgriMind AI is a crop observation and care planning application. A farmer upload
 - Database: PostgreSQL, accessed with the pure Python `pg8000` driver
 - AI: Gemini Vision and Gemini JSON generation through the server only
 - Authentication: JWT bearer tokens and Argon2 password hashes
-- Storage: private local image storage for development
+- Storage: private local image storage for development; private database image storage for deployment
 
 ## Requirements
 
@@ -66,6 +66,14 @@ Run these commands from the repository root. The examples use PowerShell; equiva
 
    Open `http://localhost:5173`. API docs are at `http://localhost:8000/docs`. The Vite server proxies `/api` to the backend. For a separately hosted frontend, set `VITE_API_URL` at build time and `FRONTEND_ORIGIN` in the backend environment.
 
+## Deploy on Render
+
+The repository includes a Render Blueprint (`render.yaml`) and a Dockerfile. The Docker image builds the React frontend and serves it from FastAPI, so the site and API share one origin. At startup, the service applies Alembic migrations. The Blueprint creates a PostgreSQL database, generates a JWT signing secret, and sets `IMAGE_STORAGE=database` so uploaded photos survive web service restarts.
+
+Connect this GitHub repository to Render, create a Blueprint from `render.yaml`, and provide `GEMINI_API_KEY` when prompted. Keep the key in Render's environment settings; do not add it to the repository. The service health check is `/api/health`.
+
+The Blueprint uses Render's free web and PostgreSQL plans for a temporary demo. [Free PostgreSQL databases expire after 30 days](https://render.com/docs/free), and the web service can take about a minute to wake after inactivity. For long-term use, upgrade the database plan before it expires. Database image storage also counts toward its 1 GB free storage limit.
+
 ## Application flow
 
 `POST /api/crops/analyze` validates JPEG, PNG or WebP content (maximum 8 MB), stores it under a random name, and creates a processing record. LangGraph then runs:
@@ -110,7 +118,7 @@ For a local API smoke test without PostgreSQL, set `DATABASE_URL=sqlite:///./agr
 
 ## Operational notes
 
-- Image files are stored in `backend/uploads/` by default. The image endpoint checks the current user before serving a file. For deployment, use persistent private storage and back it up with the database.
+- Image files are stored in `backend/uploads/` by default. With `IMAGE_STORAGE=database`, uploaded images are saved in PostgreSQL instead. The image endpoint checks the current user before serving a file. Back up production data.
 - `JWT_SECRET` must be at least 32 characters. Use HTTPS and a secure secret in deployment.
 - The local knowledge base provides general source guidance, not a disease-specific verified diagnosis. Treatment decisions and pesticide instructions should be confirmed with local agricultural experts and product labels.
 - A downloadable text report is available on each result page.

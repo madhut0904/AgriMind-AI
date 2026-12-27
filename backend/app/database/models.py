@@ -1,5 +1,5 @@
 from datetime import date, datetime, timezone
-from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, JSON, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.session import Base
 
@@ -40,6 +40,15 @@ class CropAnalysis(Base):
     advisory = relationship("AgriculturalAdvisory", back_populates="analysis", uselist=False, cascade="all, delete-orphan")
     plan = relationship("FarmCarePlan", back_populates="analysis", uselist=False, cascade="all, delete-orphan")
     logs = relationship("AgentExecutionLog", back_populates="analysis", cascade="all, delete-orphan")
+    stored_image = relationship("CropImage", back_populates="analysis", uselist=False, cascade="all, delete-orphan")
+
+
+class CropImage(Base):
+    __tablename__ = "crop_images"
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("crop_analyses.id", ondelete="CASCADE"), primary_key=True)
+    mime_type: Mapped[str] = mapped_column(String(30))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    analysis = relationship("CropAnalysis", back_populates="stored_image")
 
 
 class AgriculturalAdvisory(Base):

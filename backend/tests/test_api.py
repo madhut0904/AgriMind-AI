@@ -1,5 +1,6 @@
 from datetime import date, timedelta
-from app.database.models import CropAnalysis, User
+import pytest
+from app.database.models import CropAnalysis, CropImage, User
 from app.orchestration import workflow as flow
 from app.schemas import AdvisoryFinding, ImageFinding, PlanFinding, PlannedTask
 
@@ -22,9 +23,11 @@ def test_upload_validation(client, auth_headers):
     assert client.get('/api/crops/history', headers=auth_headers).json() == []
 
 
-def test_complete_workflow_and_access(client, db, auth_headers, image_bytes, monkeypatch, tmp_path):
+@pytest.mark.parametrize('image_storage', ['local', 'database'])
+def test_complete_workflow_and_access(client, db, auth_headers, image_bytes, monkeypatch, tmp_path, image_storage):
     from app.core.config import get_settings
     monkeypatch.setattr(get_settings(), 'upload_dir', str(tmp_path))
+    monkeypatch.setattr(get_settings(), 'image_storage', image_storage)
     async def image(*args):
         return ImageFinding(image_suitable=True, crop_type='Tomato', visible_symptoms=['brown spots'], possible_disease='Possible leaf spot', confidence=0.68, uncertainty='Visual evidence only')
     async def advisory(*args):
@@ -42,7 +45,12 @@ def test_complete_workflow_and_access(client, db, auth_headers, image_bytes, mon
     assert len(analysis['logs']) == 3
     assert analysis['plan']['tasks'][0]['status'] == 'pending'
     analysis_id, task_id = analysis['id'], analysis['plan']['tasks'][0]['id']
-    assert client.get(f'/api/crops/{analysis_id}/image', headers=auth_headers).status_code == 200
+    image_response = client.get(f'/api/crops/{analysis_id}/image', headers=auth_headers)
+    assert image_response.status_code == 200
+    assert image_response.content == image_bytes
+    if image_storage == 'database':
+        assert db.get(CropImage, analysis_id).content == image_bytes
+        assert list(tmp_path.iterdir()) == []
     assert len(client.get('/api/crops/history', headers=auth_headers).json()) == 1
     assert client.get(f'/api/advisory/{analysis_id}', headers=auth_headers).status_code == 200
     assert client.post('/api/plans/generate', headers=auth_headers, json={'analysis_id': analysis_id}).json()['id'] == analysis['plan']['id']
@@ -54,5 +62,6 @@ def test_complete_workflow_and_access(client, db, auth_headers, image_bytes, mon
     assert client.patch(f'/api/tasks/{task_id}', headers=other_headers, json={'status': 'completed'}).status_code == 404
     assert client.delete(f'/api/crops/{analysis_id}', headers=auth_headers).status_code == 204
     assert db.query(CropAnalysis).count() == 0
+    assert db.get(CropImage, analysis_id) is None
     assert db.query(User).count() == 2
 

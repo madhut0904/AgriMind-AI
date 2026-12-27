@@ -25,7 +25,7 @@ async def generate_json(prompt: str, payload: dict, image: bytes | None = None, 
     async with httpx.AsyncClient(timeout=httpx.Timeout(45.0)) as client:
         for attempt in range(3):
             try:
-                response = await client.post(url, params={"key": settings.gemini_api_key}, json=body)
+                response = await client.post(url, headers={"x-goog-api-key": settings.gemini_api_key}, json=body)
                 if response.status_code in (429, 500, 502, 503, 504):
                     response.raise_for_status()
                 response.raise_for_status()

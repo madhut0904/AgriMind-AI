@@ -4,13 +4,13 @@ import uuid
 import warnings
 from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from app.api.deps import current_user
 from app.core.config import get_settings
-from app.database.models import AgentExecutionLog, AgriculturalAdvisory, CropAnalysis, FarmCarePlan, FarmCareTask, User
+from app.database.models import AgentExecutionLog, AgriculturalAdvisory, CropAnalysis, CropImage, FarmCarePlan, FarmCareTask, User
 from app.database.session import get_db
 from app.orchestration.workflow import workflow
 from app.schemas import AnalysisOut
@@ -50,11 +50,14 @@ async def analyze(image: UploadFile = File(...), crop_name: str = Form(..., min_
         raise HTTPException(422, "Crop name and growth stage must be at least 2 characters")
     content = await image.read(get_settings().max_image_bytes + 1)
     mime, ext = validate_image(content)
-    upload_dir = Path(get_settings().upload_dir).resolve()
-    upload_dir.mkdir(parents=True, exist_ok=True)
     filename = uuid.uuid4().hex + ext
-    (upload_dir / filename).write_bytes(content)
     analysis = CropAnalysis(user_id=user.id, crop_name=crop_name.strip(), image_url=filename, growth_stage=growth_stage.strip(), location=location, notes=symptoms, analysis_status="processing")
+    if get_settings().image_storage == "database":
+        analysis.stored_image = CropImage(mime_type=mime, content=content)
+    else:
+        upload_dir = Path(get_settings().upload_dir).resolve()
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        (upload_dir / filename).write_bytes(content)
     db.add(analysis)
     db.commit()
     db.refresh(analysis)
@@ -93,6 +96,9 @@ def get_analysis(analysis_id: int, user: User = Depends(current_user), db: Sessi
 @router.get("/{analysis_id}/image")
 def get_image(analysis_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     analysis = owned_analysis(db, analysis_id, user.id)
+    stored_image = db.get(CropImage, analysis.id)
+    if stored_image is not None:
+        return Response(content=stored_image.content, media_type=stored_image.mime_type)
     path = Path(get_settings().upload_dir).resolve() / analysis.image_url
     if not path.is_file():
         raise HTTPException(404, "Image missing")
