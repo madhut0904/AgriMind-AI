@@ -1,0 +1,31 @@
+import { ArrowRight, ImagePlus, LoaderCircle, ShieldCheck, UploadCloud, X } from 'lucide-react'
+import { DragEvent, FormEvent, useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { PageTitle } from '../components/Ui'
+import { useAuth } from '../hooks/useAuth'
+import { api } from '../services/api'
+
+const crops = ['Tomato', 'Rice', 'Wheat', 'Potato', 'Cotton', 'Maize', 'Chilli', 'Other']
+const stages = ['Seedling', 'Vegetative', 'Flowering', 'Fruiting', 'Mature']
+
+export function AnalyzePage() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const route = useLocation()
+  const [file, setFile] = useState<File | null>(() => (route.state as { file?: File } | null)?.file ?? null)
+  const [preview, setPreview] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const [crop, setCrop] = useState('Tomato')
+  const [otherCrop, setOtherCrop] = useState('')
+  const [stage, setStage] = useState('Vegetative')
+  const [location, setLocation] = useState(user?.location || '')
+  const [symptoms, setSymptoms] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { if (!file) { setPreview(''); return }; const url = URL.createObjectURL(file); setPreview(url); return () => URL.revokeObjectURL(url) }, [file])
+  function choose(candidate?: File) { if (!candidate) return; if (!['image/jpeg', 'image/png', 'image/webp'].includes(candidate.type)) { setError('Choose a JPEG, PNG or WebP image.'); return }; if (candidate.size > 8 * 1024 * 1024) { setError('Image must be at most 8 MB.'); return }; setError(''); setFile(candidate) }
+  function drop(event: DragEvent<HTMLDivElement>) { event.preventDefault(); setDragging(false); choose(event.dataTransfer.files[0]) }
+  async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!file) { setError('Choose a leaf photo first.'); return }; setBusy(true); setError(''); const data = new FormData(); data.append('image', file); data.append('crop_name', crop === 'Other' ? otherCrop : crop); data.append('growth_stage', stage); data.append('location', location); data.append('symptoms', symptoms); try { const result = await api.analyze(data); navigate(`/app/results/${result.id}`) } catch (e) { setError(e instanceof Error ? e.message : 'Analysis failed') } finally { setBusy(false) } }
+  return <><PageTitle eyebrow="Crop intelligence" title="Analyze a crop leaf" description="Share a clear photo and a few field details. The three agents will build an observation, advisory and care plan."/><form onSubmit={submit} className="grid gap-6 xl:grid-cols-[1.1fr_.9fr]"><div className="card p-6 md:p-8"><div className="mb-5 flex items-center gap-3"><div className="grid size-11 place-items-center rounded-xl bg-lime-300/50 text-forest-900"><ImagePlus size={22}/></div><div><h2 className="font-display text-lg font-extrabold">Crop photo</h2><p className="text-sm text-muted">A close, well-lit leaf photo works best</p></div></div><div onDragOver={e => { e.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={drop} className={`relative flex min-h-[330px] flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed transition ${dragging ? 'border-forest-700 bg-lime-300/20' : 'border-forest-900/15 bg-canvas'}`}>{preview ? <><img src={preview} alt="Crop preview" className="absolute inset-0 h-full w-full object-contain"/><button type="button" onClick={() => setFile(null)} aria-label="Remove image" className="absolute right-3 top-3 rounded-full bg-white p-2 shadow"><X size={18}/></button></> : <><div className="mb-5 grid size-16 place-items-center rounded-2xl bg-lime-300/50 text-forest-900"><UploadCloud size={30}/></div><div className="font-display text-lg font-bold">Drop your crop photo here</div><p className="mt-1 text-sm text-muted">or click to browse your files</p><p className="mt-5 text-xs text-muted">JPEG, PNG or WebP · up to 8 MB</p><input aria-label="Choose crop image" type="file" accept="image/jpeg,image/png,image/webp" className="absolute inset-0 cursor-pointer opacity-0" onChange={e => choose(e.target.files?.[0])}/></>}</div><div className="mt-6 flex items-start gap-3 rounded-2xl bg-lime-300/20 p-4 text-sm text-forest-900"><ShieldCheck className="shrink-0" size={20}/><span>Your photo is stored privately and only accessible to your account. AI observations are provisional.</span></div></div><div className="card flex flex-col p-6 md:p-8"><h2 className="font-display text-lg font-extrabold">Field details</h2><p className="mb-6 mt-1 text-sm text-muted">Context helps make the guidance more useful.</p><div className="space-y-5"><label className="field-label">Crop type<select className="field-input" value={crop} onChange={e => setCrop(e.target.value)}>{crops.map(c => <option key={c}>{c}</option>)}</select></label>{crop === 'Other' && <label className="field-label">Crop name<input className="field-input" value={otherCrop} onChange={e => setOtherCrop(e.target.value)} required minLength={2} maxLength={100} placeholder="Enter crop name"/></label>}<label className="field-label">Growth stage<select className="field-input" value={stage} onChange={e => setStage(e.target.value)}>{stages.map(s => <option key={s}>{s}</option>)}</select></label><label className="field-label">Location<input className="field-input" value={location} onChange={e => setLocation(e.target.value)} maxLength={255} placeholder="Village, city or region"/></label><label className="field-label">What have you noticed?<textarea className="field-input min-h-28 resize-y" value={symptoms} onChange={e => setSymptoms(e.target.value)} maxLength={2000} placeholder="Spots, discoloration, wilting, or anything unusual..."/></label></div>{error && <div role="alert" className="mt-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</div>}<div className="mt-auto pt-8"><button disabled={busy} className="btn-primary w-full justify-center py-4">{busy ? <><LoaderCircle className="animate-spin" size={19}/>Analyzing your crop...</> : <>Run crop analysis<ArrowRight size={18}/></>}</button><p className="mt-3 text-center text-xs text-muted">This can take up to a minute while the agents work.</p></div></div></form></>
+}
+
