@@ -34,7 +34,10 @@ async def generate_json(prompt: str, payload: dict, image: bytes | None = None, 
                 return json.loads(content)
             except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError, KeyError, ValueError) as exc:
                 last_error = exc
-                logger.warning("Gemini request failed, attempt %s: %s", attempt + 1, type(exc).__name__)
+                if isinstance(exc, httpx.HTTPStatusError):
+                    logger.warning("Gemini request failed, attempt %s: HTTP %s %s", attempt + 1, exc.response.status_code, exc.response.text[:300])
+                else:
+                    logger.warning("Gemini request failed, attempt %s: %s", attempt + 1, type(exc).__name__)
                 if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in (429, 500, 502, 503, 504):
                     break
                 if attempt < 2:

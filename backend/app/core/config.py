@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+pg8000://agrimind:agrimind@localhost:5432/agrimind"
     jwt_secret: str
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     frontend_origin: str = "http://localhost:5173"
     image_storage: Literal["local", "database"] = "local"
     upload_dir: str = "uploads"
